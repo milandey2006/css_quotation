@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../db';
 import { employees } from '../../../db/schema';
 import { desc, sql } from 'drizzle-orm';
+import { withoutProtectedFields } from '../../lib/employeeFields';
 
 export async function GET() {
   try {
@@ -39,8 +40,8 @@ export async function GET() {
 
 export async function POST(request) {
   try {
-    const body = await request.json();
-    
+    const body = withoutProtectedFields(await request.json());
+
     const joinDate = body.joinDate ? new Date(body.joinDate) : null;
     
     // Generate Custom Employee ID

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../../db';
 import { salarySlips, employees } from '../../../../db/schema';
 import { eq, sql } from 'drizzle-orm';
-import { auth, clerkClient } from '@clerk/nextjs/server';
+import { getCaller } from '../../../lib/access';
 
 export async function GET(request, { params }) {
   try {
@@ -22,14 +22,11 @@ export async function GET(request, { params }) {
 
 export async function DELETE(request, { params }) {
     try {
-        const { userId } = await auth();
-        if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const caller = await getCaller();
+        if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const client = await clerkClient();
-        const currentUser = await client.users.getUser(userId);
-        const isAdmin = currentUser.publicMetadata?.role === 'admin';
-
-        if (!isAdmin) {
+        // Admin and super-admin (before, only the 'admin' role passed, so super-admins could not delete).
+        if (!caller.isAdmin) {
              return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 

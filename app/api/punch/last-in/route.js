@@ -2,13 +2,18 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../../db';
 import { punches } from '../../../../db/schema';
 import { eq, and, desc } from 'drizzle-orm';
+import { getCaller } from '../../../lib/access';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
   try {
+    const caller = await getCaller();
+    if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { searchParams } = new URL(request.url);
-    const employeeId = searchParams.get('employeeId');
+    // Staff may only look up their own punches.
+    const employeeId = caller.isAdmin ? searchParams.get('employeeId') : caller.name;
     const clientName = searchParams.get('clientName');
 
     if (!employeeId || !clientName) {

@@ -3,20 +3,30 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../db';
 import { punches } from '../../../db/schema';
 import { desc } from 'drizzle-orm';
+import { getCaller } from '../../lib/access';
 
 export async function POST(request) {
   try {
+    const caller = await getCaller();
+    if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const body = await request.json();
-    const { employeeId, clientName, areaName, type, location, workDetails, timestamp } = body;
+    const { clientName, areaName, type, location, workDetails, timestamp } = body;
+
+    // Staff can only punch for themselves, at the server's clock. Admins can record a
+    // punch for anyone at a chosen time (the Attendance page's Manual Entry).
+    const employeeId = caller.isAdmin ? body.employeeId : caller.name;
 
     if (!employeeId || !type) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+      return NextResponse.json({ error: caller.isAdmin ? 'Missing required fields' : 'Your account has no name. Ask the office to add your name.' }, { status: 400 });
+    }
+    if (type !== 'in' && type !== 'out') {
+      return NextResponse.json({ error: 'Punch type must be in or out' }, { status: 400 });
     }
 
-    // Manual admin entries pass an explicit timestamp; live punches omit it and
-    // get the server clock. Guard against an invalid date string.
+    // Guard against an invalid date string.
     let ts = new Date();
-    if (timestamp) {
+    if (timestamp && caller.isAdmin) {
       const parsed = new Date(timestamp);
       if (!isNaN(parsed.getTime())) ts = parsed;
     }

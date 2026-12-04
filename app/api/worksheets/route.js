@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../db';
 import { worksheets } from '../../../db/schema';
 import { desc, eq } from 'drizzle-orm';
+import { getCaller } from '../../lib/access';
 
 export async function GET() {
   try {
@@ -16,9 +17,14 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    const caller = await getCaller();
+    if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const body = await request.json();
-    const { date, work, person, client, startTime, endTime, location, products, report, status, payment, remark } = body;
-    
+    const { date, work, client, startTime, endTime, location, products, report, status, payment, remark } = body;
+    // Staff add worksheet lines only under their own name (on job punch-out).
+    const person = caller.isAdmin ? body.person : caller.name;
+
     const newWorksheet = await db.insert(worksheets).values({
       date,
       work,

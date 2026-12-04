@@ -58,30 +58,39 @@ export async function POST(request) {
       // On punch-out, log the finished job into the Worksheet — mirrors what the
       // office's own punch-out flow (app/works/page.js) already does — so field
       // completions logged via the mobile app show up in the Worksheet too.
+      // Best-effort: the punch is already saved, so a worksheet failure must not turn
+      // this into an error (the phone would then show "failed" and the staff may punch again).
       if (type === 'out' && workRow) {
-        const [lastIn] = await db.select()
-          .from(punches)
-          .where(and(
-            eq(punches.employeeId, employee.name),
-            eq(punches.clientName, inserted[0].clientName),
-            eq(punches.type, 'in')
-          ))
-          .orderBy(desc(punches.timestamp))
-          .limit(1);
+        try {
+          const [lastIn] = await db.select()
+            .from(punches)
+            .where(and(
+              eq(punches.employeeId, employee.name),
+              eq(punches.clientName, inserted[0].clientName),
+              eq(punches.type, 'in')
+            ))
+            .orderBy(desc(punches.timestamp))
+            .limit(1);
 
-        const now = new Date();
-        await db.insert(worksheets).values({
-          date: now.toISOString().split('T')[0],
-          work: workRow.instructions || `Work for ${workRow.clientName}`,
-          person: employee.name,
-          client: `${workRow.clientName}${workRow.clientPhone ? `\n${workRow.clientPhone}` : ''}`,
-          startTime: lastIn ? new Date(lastIn.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-          endTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          location: workRow.clientAddress || (location ? `${location.lat}, ${location.lng}` : ''),
-          products: '',
-          report: 'Completed via Mobile App Punch Out',
-          status: 'COMPLETED',
-        });
+          // The server runs in UTC: write the date and times in India time.
+          const IST = 'Asia/Kolkata';
+          const timeIST = (d) => new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: IST });
+          const now = new Date();
+          await db.insert(worksheets).values({
+            date: now.toLocaleDateString('en-CA', { timeZone: IST }), // YYYY-MM-DD
+            work: workRow.instructions || `Work for ${workRow.clientName}`,
+            person: employee.name,
+            client: `${workRow.clientName}${workRow.clientPhone ? `\n${workRow.clientPhone}` : ''}`,
+            startTime: lastIn ? timeIST(lastIn.timestamp) : '',
+            endTime: timeIST(now),
+            location: workRow.clientAddress || (location ? `${location.lat}, ${location.lng}` : ''),
+            products: '',
+            report: 'Completed via Mobile App Punch Out',
+            status: 'COMPLETED',
+          });
+        } catch (e) {
+          console.error('Worksheet entry on punch-out failed (punch still recorded):', e);
+        }
       }
     }
 

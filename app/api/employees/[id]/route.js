@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../../db';
 import { employees } from '../../../../db/schema';
 import { eq } from 'drizzle-orm';
+import { withoutProtectedFields } from '../../../lib/employeeFields';
 
 export async function PUT(request, { params }) {
   try {
     const { id } = await params;
-    const body = await request.json();
+    const body = withoutProtectedFields(await request.json());
     
     const joinDate = body.joinDate ? new Date(body.joinDate) : null;
 

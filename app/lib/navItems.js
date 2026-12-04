@@ -27,7 +27,7 @@ export const allNavItems = [
   { name: 'Employees',        icon: User,            href: '/employees',   roles: ['admin', 'super-admin'] },
   { name: 'Contacts',         icon: Building2,       href: '/contacts',    roles: ['admin', 'super-admin'] },
   { name: 'Expenses',         icon: Wallet,          href: '/expenses',    roles: ['admin', 'super-admin'] },
-  { name: 'Attendance',       icon: Clock,           href: '/attendance',  roles: ['super-admin'] },
+  { name: 'Attendance',       icon: Clock,           href: '/attendance',  roles: ['admin', 'super-admin'] },
   { name: 'Office Attendance',icon: Clock,           href: '/punch',       roles: ['user'],                           primary: true },
   { name: 'Work List',        icon: Briefcase,       href: '/works',       roles: ['admin', 'super-admin', 'user'],   primary: true },
   { name: 'Assign Work',      icon: User,            href: '/works/create',roles: ['admin', 'super-admin'] },

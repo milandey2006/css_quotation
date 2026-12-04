@@ -3,16 +3,32 @@ import { NextResponse } from 'next/server';
 import { db } from '../../../../db';
 import { works } from '../../../../db/schema';
 import { eq } from 'drizzle-orm';
-import { auth, clerkClient } from '@clerk/nextjs/server';
+import { getCaller } from '../../../lib/access';
 
 export async function PUT(request, { params }) {
   try {
+    const caller = await getCaller();
+    if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { id } = await params;
     const body = await request.json();
-    const { status, userId, clientName, clientPhone, clientAddress, instructions } = body; 
-    
-    // Allow updating any of the fields
-    // (Simplified check or just proceed building updateData)
+    const { status, userId, clientName, clientPhone, clientAddress, instructions } = body;
+
+    // Staff may only move a job assigned to them to active / completed (on punch in / out).
+    if (!caller.isAdmin) {
+      const [work] = await db.select().from(works).where(eq(works.id, parseInt(id)));
+      if (!work) return NextResponse.json({ error: 'Work not found' }, { status: 404 });
+      const assigned = work.userId === caller.userId
+        || (Array.isArray(work.userIds) && work.userIds.includes(caller.userId));
+      if (!assigned) {
+        return NextResponse.json({ error: 'This job is not assigned to you.' }, { status: 403 });
+      }
+      if (status !== 'active' && status !== 'completed') {
+        return NextResponse.json({ error: 'You can only mark your job as active or completed.' }, { status: 403 });
+      }
+      const [updated] = await db.update(works).set({ status }).where(eq(works.id, work.id)).returning();
+      return NextResponse.json(updated);
+    }
 
     const updateData = {};
     if (status) updateData.status = status;
@@ -42,14 +58,11 @@ export async function PUT(request, { params }) {
 
 export async function DELETE(request, { params }) {
     try {
-        const { userId } = await auth();
-        if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const caller = await getCaller();
+        if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const client = await clerkClient();
-        const currentUser = await client.users.getUser(userId);
-        const isAdmin = currentUser.publicMetadata?.role === 'admin';
-
-        if (!isAdmin) {
+        // Admin and super-admin (before, only the 'admin' role passed, so super-admins could not delete).
+        if (!caller.isAdmin) {
              return NextResponse.json({ error: 'Forbidden. Only admins can delete work.' }, { status: 403 });
         }
 

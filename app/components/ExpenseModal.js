@@ -76,6 +76,10 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
       if (!res.ok) throw new Error();
       const saved = await res.json();
       toast.success(isEdit ? 'Expense updated' : `₹${amt.toLocaleString('en-IN')} recorded for ${payload.employeeName}`);
+      if (saved.salarySlip === 'created') toast.success('Salary slip created on the Salary page');
+      else if (saved.salarySlip === 'updated') toast.success('Salary slip updated');
+      else if (saved.salarySlip === 'removed') toast.success('Linked salary slip removed');
+      else if (saved.salarySlip === 'failed') toast.error('Expense saved, but the salary slip could not be created');
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -235,6 +239,11 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
           {willAffectBalance && (
             <div className="bg-amber-50 border border-amber-100 rounded-xl px-3.5 py-2.5 text-xs text-amber-700">
               This amount will be added to {matchedEmployee.name}'s advance balance, to be deducted from a future salary slip.
+            </div>
+          )}
+          {type === 'given' && category === 'Salary' && (
+            <div className="bg-teal-50 border border-teal-100 rounded-xl px-3.5 py-2.5 text-xs text-teal-700">
+              A salary slip for this amount will be created automatically on the Salary page (month taken from the date). Editing or deleting this entry updates the slip too.
             </div>
           )}
           {type === 'collected' && (

@@ -2,6 +2,7 @@ import { db } from '../../../../db';
 import { expenses, employees } from '../../../../db/schema';
 import { NextResponse } from 'next/server';
 import { eq, sql } from 'drizzle-orm';
+import { syncSalarySlip, removeSalarySlipFor } from '../../../lib/salaryFromExpense';
 
 // Only a "given to employee, category=Advance" entry merges into the salary
 // advance balance -- see app/api/expenses/route.js for the full reasoning.
@@ -59,7 +60,18 @@ export async function PUT(request, { params }) {
       .where(eq(expenses.id, expenseId))
       .returning();
 
-    return NextResponse.json(updated);
+    // Keep the auto salary slip in step: create it if this is now a Salary
+    // entry (also how an older Salary expense gets its slip — just re-save it),
+    // update it if the amount/date/employee changed, remove it if it no longer is.
+    let salarySlip = null;
+    try {
+      salarySlip = await syncSalarySlip(updated);
+    } catch (e) {
+      console.error('Auto salary slip sync failed:', e);
+      salarySlip = 'failed';
+    }
+
+    return NextResponse.json({ ...updated, salarySlip });
   } catch (error) {
     console.error('Error updating expense:', error);
     return NextResponse.json({ error: 'Failed to update expense' }, { status: 500 });
@@ -81,6 +93,7 @@ export async function DELETE(request, { params }) {
         .where(eq(employees.id, existing.employeeId));
     }
 
+    await removeSalarySlipFor(expenseId); // its auto salary slip goes too
     await db.delete(expenses).where(eq(expenses.id, expenseId));
     return NextResponse.json({ message: 'Deleted successfully' });
   } catch (error) {

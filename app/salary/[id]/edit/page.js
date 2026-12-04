@@ -191,7 +191,9 @@ export default function EditSalarySlip() {
   };
 
   // Derived Totals
-  const totalEarnings = Object.values(data.earnings).reduce((a, b) => {
+  // earnings.expenseId is not money: it links an auto-created slip back to the
+  // "Salary" expense it came from (see app/lib/salaryFromExpense.js).
+  const totalEarnings = Object.entries(data.earnings).filter(([k]) => k !== 'expenseId').map(([, v]) => v).reduce((a, b) => {
       const val = Number(b);
       return a + (isNaN(val) ? 0 : val);
   }, 0);

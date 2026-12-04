@@ -2,6 +2,7 @@ import { db } from '../../../db';
 import { expenses, employees } from '../../../db/schema';
 import { NextResponse } from 'next/server';
 import { desc, eq, sql } from 'drizzle-orm';
+import { syncSalarySlip } from '../../lib/salaryFromExpense';
 
 // Only a "given to employee, category=Advance" entry is an actual salary
 // advance that should merge into employees.advanceBalance. Everything else --
@@ -53,7 +54,16 @@ export async function POST(request) {
         .where(eq(employees.id, employeeId));
     }
 
-    return NextResponse.json(inserted);
+    // "Given" + "Salary" = salary paid → auto-create its salary slip.
+    let salarySlip = null;
+    try {
+      salarySlip = await syncSalarySlip(inserted);
+    } catch (e) {
+      console.error('Auto salary slip failed:', e);
+      salarySlip = 'failed';
+    }
+
+    return NextResponse.json({ ...inserted, salarySlip });
   } catch (error) {
     console.error('Error creating expense:', error);
     return NextResponse.json({ error: 'Failed to create expense' }, { status: 500 });

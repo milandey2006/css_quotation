@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { X, Wallet, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { toast } from 'sonner';
 
-export const EXPENSE_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Advance', 'Tools', 'Other'];
+export const EXPENSE_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Advance', 'Tools', 'Other'];
 
 export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expense }) {
   const isEdit = !!expense;

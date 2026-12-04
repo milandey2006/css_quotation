@@ -5,7 +5,8 @@ import { desc, eq, sql } from 'drizzle-orm';
 
 // Only a "given to employee, category=Advance" entry is an actual salary
 // advance that should merge into employees.advanceBalance. Everything else --
-// reimbursement-style categories (Conveyance/Fuel/Food/Tools/Other), and any
+// reimbursement-style categories (Conveyance/Fuel/Food/Salary/Tools/Other -- a Salary entry is
+// salary already paid out, so it is recorded but never added to the advance), and any
 // "collected from client" entry -- is tracked for record-keeping only and must
 // never touch the salary deduction balance.
 const affectsAdvanceBalance = (exp) => exp.type === 'given' && exp.category === 'Advance';

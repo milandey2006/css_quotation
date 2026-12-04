@@ -7,7 +7,7 @@ import { authenticateDevice } from '../_lib/auth';
 
 // Categories a field employee may log from the app. "Advance" is deliberately
 // excluded — that's an admin-only entry that affects salary balances.
-const ALLOWED_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Tools', 'Other'];
+const ALLOWED_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Tools', 'Other'];
 
 // The employee's own expense entries, most recent first.
 export async function GET(request) {

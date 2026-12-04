@@ -4,7 +4,7 @@ import { db } from '../../../../../db';
 import { expenses } from '../../../../../db/schema';
 import { authenticateDevice } from '../../_lib/auth';
 
-const ALLOWED_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Tools', 'Other'];
+const ALLOWED_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Tools', 'Other'];
 
 // Lets an employee fix a mistake in an expense they logged themselves — e.g. a
 // wrong amount. Only allowed while the expense is still "pending"; once the

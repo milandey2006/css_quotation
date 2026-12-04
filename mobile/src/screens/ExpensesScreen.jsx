@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { fetchExpenses, submitExpense, editExpense } from '../lib/api';
 
-const CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Tools', 'Other'];
+const CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Tools', 'Other'];
 
 function fmtDate(d) {
   return new Date(d).toLocaleDateString([], { day: 'numeric', month: 'short' });

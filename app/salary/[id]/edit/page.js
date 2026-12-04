@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { ChevronLeft, Save, Printer, RefreshCw, Plus, Trash2 } from 'lucide-react';
+import MonthYearSelect from '../../../components/MonthYearSelect';
 
 // Number to Words Conversion
 function numberToWords(num) {
@@ -289,7 +290,7 @@ export default function EditSalarySlip() {
                             <Input label="Designation" value={data.designation} onChange={v => handleChange('root', 'designation', v)} />
                             <Input label="Emp ID" value={data.employeeId} onChange={v => handleChange('root', 'employeeId', v)} />
                         </div>
-                         <Input label="Month & Year" value={data.monthYear} onChange={v => handleChange('root', 'monthYear', v)} placeholder="March 2024" />
+                         <MonthYearSelect label="Month & Year" value={data.monthYear} onChange={v => handleChange('root', 'monthYear', v)} />
                          <Input label="Date of Joining" type="date" value={data.dateOfJoining} onChange={v => handleChange('root', 'dateOfJoining', v)} />
                     </div>
                 </section>

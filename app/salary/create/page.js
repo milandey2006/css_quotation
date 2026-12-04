@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Save, Printer, RefreshCw, Plus, Trash2 } from 'lucide-react';
+import MonthYearSelect, { currentMonthYear } from '../../components/MonthYearSelect';
 
 // Number to Words Conversion
 function numberToWords(num) {
@@ -74,7 +75,7 @@ export default function CreateSalarySlip() {
       employeeName: '',
       employeeId: '',
       designation: '',
-      monthYear: new Date().toLocaleString('default', { month: 'long', year: 'numeric' }),
+      monthYear: currentMonthYear(), // e.g. "December 2026" (always English, matches the dropdown)
       dateOfJoining: '',
       
       // Document numbers
@@ -207,6 +208,10 @@ export default function CreateSalarySlip() {
         });
 
         if (res.ok) {
+            const saved = await res.json().catch(() => ({}));
+            if (saved.advanceUpdated === false) {
+                alert("Salary slip saved, but the employee's advance balance could not be updated. Please check it on the Employees page.");
+            }
             router.push('/salary');
         } else {
             alert('Failed to save');
@@ -252,7 +257,7 @@ export default function CreateSalarySlip() {
                             <Input label="Designation" value={data.designation} onChange={v => handleChange('root', 'designation', v)} />
                             <Input label="Emp ID" value={data.employeeId} onChange={v => handleChange('root', 'employeeId', v)} />
                         </div>
-                         <Input label="Month & Year" value={data.monthYear} onChange={v => handleChange('root', 'monthYear', v)} placeholder="March 2024" />
+                         <MonthYearSelect label="Month & Year" value={data.monthYear} onChange={v => handleChange('root', 'monthYear', v)} />
                          <Input label="Date of Joining" type="date" value={data.dateOfJoining} onChange={v => handleChange('root', 'dateOfJoining', v)} />
                     </div>
                 </section>

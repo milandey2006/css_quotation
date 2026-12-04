@@ -2,7 +2,7 @@
 import { db } from '../../../db';
 import { estimates } from '../../../db/schema';
 import { NextResponse } from 'next/server';
-import { desc } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 
 export async function GET(request) {
   try {
@@ -21,7 +21,9 @@ export async function GET(request) {
             paidAmount: estimates.paidAmount,
             payments: estimates.payments,
             status: estimates.status,
-            createdAt: estimates.createdAt
+            createdAt: estimates.createdAt,
+            // For the payment popup's item summary.
+            items: sql`${estimates.data}->'items'`,
         }).from(estimates).orderBy(desc(estimates.billDate));
     } else {
         query = db.select().from(estimates).orderBy(desc(estimates.billDate));

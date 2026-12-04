@@ -16,6 +16,17 @@ export async function PATCH(request, { params }) {
     if (!est) return NextResponse.json({ error: 'Estimate not found' }, { status: 404 });
 
     const existingPayments = Array.isArray(est.payments) ? est.payments : [];
+
+    // Refuse a payment larger than what is still due (a typo like 50000 for 5000).
+    const alreadyPaid = existingPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const due = Math.max(0, Number(est.totalAmount || 0) - alreadyPaid);
+    if (Number(amount) > due + 0.01) {
+      return NextResponse.json(
+        { error: `Amount is more than the balance due (₹${due.toLocaleString('en-IN')}).` },
+        { status: 400 },
+      );
+    }
+
     const newPayment = { amount: Number(amount), date, method: method || 'Cash', note: note || '' };
     const updatedPayments = [...existingPayments, newPayment];
     const newPaidAmount = updatedPayments.reduce((s, p) => s + Number(p.amount), 0);

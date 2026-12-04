@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Printer, Save, Calendar, ImageDown } from 'lucide-react';
 import ReceiptPreview from '../../components/ReceiptPreview';
+import DocRefPicker from '../../components/DocRefPicker';
 import { downloadElementAsImage } from '../../lib/downloadImage';
 
 function CreateReceiptContent() {
@@ -71,6 +72,18 @@ function CreateReceiptContent() {
   }, [data.receiptNo, data.clientName]);
 
   const set = (k, v) => setData(prev => ({ ...prev, [k]: v }));
+
+  // Document picked from the reference dropdown (only to show its total / due amount).
+  const [linkedDoc, setLinkedDoc] = useState(null);
+  const pickDocument = (doc) => {
+    setLinkedDoc(doc);
+    setData(prev => ({
+      ...prev,
+      invoiceNo: doc.no,
+      clientName: doc.clientName || prev.clientName,
+      clientAddress: doc.clientAddress || prev.clientAddress,
+    }));
+  };
 
   const handleSave = async () => {
     const amt = parseFloat(data.amount);
@@ -170,6 +183,28 @@ function CreateReceiptContent() {
           </div>
 
           <div>
+            <label className={labelCls}>Quotation / Reference No.</label>
+            <DocRefPicker
+              value={data.invoiceNo}
+              onChange={(v) => { set('invoiceNo', v); setLinkedDoc(null); }}
+              onPick={pickDocument}
+              inputClassName={inputCls}
+              placeholder="Type quote no. or client name, e.g. CSS/2025/088"
+            />
+            {linkedDoc ? (
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                {linkedDoc.type} total <span className="font-semibold text-slate-700">₹{linkedDoc.total.toLocaleString('en-IN')}</span>
+                {linkedDoc.paid !== null && (
+                  <> · already paid ₹{linkedDoc.paid.toLocaleString('en-IN')} · <span className="font-semibold text-rose-600">due ₹{Math.max(0, linkedDoc.total - linkedDoc.paid).toLocaleString('en-IN')}</span></>
+                )}
+                {' '}· client details filled in, check them.
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-400 mt-1.5">Pick from the list to fill the client, or type any reference.</p>
+            )}
+          </div>
+
+          <div>
             <label className={labelCls}>Client Name <span className="text-red-500">*</span></label>
             <input
               type="text"
@@ -229,17 +264,6 @@ function CreateReceiptContent() {
                 <option>Cheque</option>
               </select>
             </div>
-          </div>
-
-          <div>
-            <label className={labelCls}>Invoice / Reference No.</label>
-            <input
-              type="text"
-              placeholder="e.g. CSS/2025/-088"
-              value={data.invoiceNo}
-              onChange={e => set('invoiceNo', e.target.value)}
-              className={inputCls}
-            />
           </div>
 
           <div>

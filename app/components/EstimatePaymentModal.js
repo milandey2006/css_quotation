@@ -5,38 +5,61 @@ import { toast } from 'sonner';
 import ConfirmModal from './ConfirmModal';
 import PaymentReceiptModal from './PaymentReceiptModal';
 
+// Today's date in the user's own time zone (toISOString() would give the UTC date,
+// which is still "yesterday" in India before 5:30 am).
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const plainText = (html) => String(html || '').replace(/<[^>]*>?/gm, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+
 export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaymentSaved }) {
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(localToday());
   const [method, setMethod] = useState('Cash');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [deletingIndex, setDeletingIndex] = useState(null);
   const [confirmDeleteIndex, setConfirmDeleteIndex] = useState(null);
   const [receiptPreviewIndex, setReceiptPreviewIndex] = useState(null);
-  // Mirrors estimate.payments/paidAmount locally so a delete updates this modal
-  // immediately, instead of showing stale data until it's closed and reopened.
-  const [localPayments, setLocalPayments] = useState([]);
-  const [localPaidAmount, setLocalPaidAmount] = useState(0);
+  // After a save or delete inside this modal, the server's answer is kept here so the
+  // modal updates immediately. null = nothing changed yet: use the estimate as passed in
+  // (so the very first frame already shows the right paid / remaining amounts).
+  const [localPayments, setLocalPayments] = useState(null);
+  const [localPaidAmount, setLocalPaidAmount] = useState(null);
 
   useEffect(() => {
     if (isOpen) {
       setAmount('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(localToday());
       setMethod('Cash');
       setNote('');
       setConfirmDeleteIndex(null);
       setReceiptPreviewIndex(null);
-      setLocalPayments(Array.isArray(estimate?.payments) ? estimate.payments : []);
-      setLocalPaidAmount(Number(estimate?.paidAmount) || 0);
+      setLocalPayments(null);
+      setLocalPaidAmount(null);
     }
   }, [isOpen, estimate]);
 
   if (!isOpen || !estimate) return null;
 
   const total = Number(estimate.totalAmount) || 0;
-  const remaining = Math.max(0, total - localPaidAmount);
-  const payments = localPayments;
+  const paidSoFar = localPaidAmount ?? (Number(estimate.paidAmount) || 0);
+  const remaining = Math.max(0, total - paidSoFar);
+  const payments = localPayments ?? (Array.isArray(estimate.payments) ? estimate.payments : []);
+
+  // Item summary (first few lines) like the invoice app's "Order items" box.
+  const items = (Array.isArray(estimate.items) ? estimate.items : [])
+    .filter(it => plainText(it.description) || Number(it.rate));
+  const shownItems = items.slice(0, 3);
+
+  // What the status becomes after saving the amount typed now.
+  const typed = parseFloat(amount);
+  const typedValid = !isNaN(typed) && typed > 0;
+  const tooMuch = typedValid && typed > remaining + 0.01;
+  const statusAfter = !typedValid ? null : tooMuch ? null : (typed >= remaining - 0.01 ? 'Paid' : 'Partial');
+  const isFullChoice = typedValid && Math.abs(typed - remaining) < 0.01;
 
   // estimate.clientName holds the full "Bill To" text (name on the first line,
   // address on the following lines) -- split it the same way the receipt format expects.
@@ -64,6 +87,10 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
       toast.error('Enter a valid amount');
       return;
     }
+    if (parsed > remaining + 0.01) {
+      toast.error(`Amount is more than the balance due (₹${remaining.toLocaleString('en-IN')})`);
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/estimates/${estimate.id}/payment`, {
@@ -71,7 +98,10 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: parsed, date, method, note }),
       });
-      if (!res.ok) throw new Error('Failed to save payment');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Failed to save payment');
+      }
       const updated = await res.json();
       setLocalPayments(Array.isArray(updated.payments) ? updated.payments : []);
       setLocalPaidAmount(Number(updated.paidAmount) || 0);
@@ -111,9 +141,9 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
 
         {/* Header */}
         <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-lg font-bold text-slate-800">Record Payment</h2>
-            <p className="text-xs text-slate-400 mt-0.5">{estimate.billNo} · {estimate.clientName}</p>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-slate-800">Update Payment Status</h2>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">{estimate.billNo} · {receiptClientName}</p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
             <X size={20} />
@@ -122,26 +152,38 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
 
         <div className="overflow-y-auto p-6 space-y-5 bg-slate-50/60">
 
-          {/* Amount Summary */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-white rounded-xl border border-slate-100 p-3 text-center">
-              <p className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider mb-1">Total</p>
-              <p className="text-sm font-bold text-slate-800">₹{total.toLocaleString('en-IN')}</p>
-            </div>
-            <div className="bg-emerald-50 rounded-xl border border-emerald-100 p-3 text-center">
-              <p className="text-[10px] text-emerald-600 uppercase font-semibold tracking-wider mb-1">Received</p>
-              <p className="text-sm font-bold text-emerald-700">₹{localPaidAmount.toLocaleString('en-IN')}</p>
-            </div>
-            <div className="bg-rose-50 rounded-xl border border-rose-100 p-3 text-center">
-              <p className="text-[10px] text-rose-500 uppercase font-semibold tracking-wider mb-1">Balance</p>
-              <p className="text-sm font-bold text-rose-600">₹{remaining.toLocaleString('en-IN')}</p>
-            </div>
+          {/* Estimate summary */}
+          <div>
+            <p className="font-bold text-slate-800">{estimate.billNo}</p>
+            <p className="text-sm text-slate-500">
+              Total Amount: <span className="font-bold text-blue-600">₹{total.toLocaleString('en-IN')}</span>
+            </p>
           </div>
 
-          {/* Payment History */}
-          {payments.length > 0 && (
+          {/* Order Items */}
+          {shownItems.length > 0 && (
             <div className="bg-white rounded-xl border border-slate-100 p-4">
+              <h3 className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-2">Order Items</h3>
+              <div className="space-y-1.5">
+                {shownItems.map((it, i) => (
+                  <div key={i} className="flex justify-between gap-3 text-xs text-slate-700">
+                    <span className="truncate">{Number(it.qty) || 1} • {plainText(it.description) || 'Item'}</span>
+                    <span className="font-medium flex-shrink-0">₹{((Number(it.qty) || 0) * (Number(it.rate) || 0)).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
+                {items.length > shownItems.length && (
+                  <p className="text-[11px] text-slate-400">+{items.length - shownItems.length} more item{items.length - shownItems.length > 1 ? 's' : ''}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Payment History */}
+          <div className="bg-white rounded-xl border border-slate-100 p-4">
               <h3 className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-3">Payment History</h3>
+              {payments.length === 0 && (
+                <p className="text-xs italic text-slate-400">No previous payments</p>
+              )}
               <div className="space-y-2">
                 {payments.map((p, i) => (
                   <div key={i} className="flex justify-between items-center gap-2 text-xs text-slate-600 pb-2 border-b border-slate-50 last:border-0 last:pb-0">
@@ -173,24 +215,60 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+              <div className="mt-3 pt-3 border-t border-slate-100 space-y-1 text-sm font-semibold">
+                <div className="flex justify-between text-slate-700"><span>Previously Paid:</span><span>₹{paidSoFar.toLocaleString('en-IN')}</span></div>
+                <div className="flex justify-between"><span className="text-slate-700">Remaining:</span><span className="text-rose-600">₹{remaining.toLocaleString('en-IN')}</span></div>
+              </div>
+          </div>
 
-          {/* New Payment Form */}
+          {remaining <= 0 ? (
+            <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-sm font-semibold text-emerald-700 flex items-center gap-2">
+              <IndianRupee size={16} /> Fully paid. Nothing is due on this estimate.
+            </div>
+          ) : (
+          /* New Payment Form */
           <div className="bg-white rounded-xl border border-slate-100 p-4 space-y-4">
-            <h3 className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">New Payment</h3>
+            <h3 className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Amount Paid Today (₹)</h3>
+
+            {/* Full / part payment */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAmount(String(remaining))}
+                className={`py-2.5 rounded-xl border-2 text-xs font-bold transition-all ${isFullChoice ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-700'}`}
+              >
+                Full payment · ₹{remaining.toLocaleString('en-IN')}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAmount(''); document.getElementById('estimate-payment-amount')?.focus(); }}
+                className={`py-2.5 rounded-xl border-2 text-xs font-bold transition-all ${typedValid && !isFullChoice ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-slate-200 text-slate-500 hover:border-amber-300 hover:text-amber-700'}`}
+              >
+                Part payment
+              </button>
+            </div>
 
             {/* Amount */}
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
               <input
+                id="estimate-payment-amount"
                 type="number"
                 value={amount}
                 onChange={e => setAmount(e.target.value)}
-                placeholder="Enter amount"
-                className="w-full pl-8 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
+                placeholder="Enter amount..."
+                className={`w-full pl-8 pr-4 py-2.5 bg-slate-50 border rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 ${tooMuch ? 'border-rose-400' : 'border-slate-200 focus:border-blue-400'}`}
               />
             </div>
+            {tooMuch && (
+              <p className="text-xs font-semibold text-rose-600 -mt-2">More than the balance due (₹{remaining.toLocaleString('en-IN')}).</p>
+            )}
+            {statusAfter && (
+              <p className="text-xs text-slate-500 -mt-2">
+                After saving: <span className={`font-bold ${statusAfter === 'Paid' ? 'text-emerald-600' : 'text-amber-600'}`}>{statusAfter}</span>
+                {statusAfter === 'Partial' && <> · ₹{(remaining - typed).toLocaleString('en-IN', { maximumFractionDigits: 2 })} will still be due</>}
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               {/* Date */}
@@ -235,6 +313,7 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
               />
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -244,7 +323,7 @@ export default function EstimatePaymentModal({ isOpen, onClose, estimate, onPaym
           </button>
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || remaining <= 0 || !typedValid || tooMuch}
             className="flex items-center gap-2 px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl shadow-md shadow-blue-500/20 transition-colors disabled:opacity-60"
           >
             {saving && <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />}

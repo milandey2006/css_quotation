@@ -1,18 +1,31 @@
 "use client";
 import { useState, useEffect } from 'react';
-import { X, Wallet, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { X, Wallet, ArrowRight, HandCoins, Receipt, Undo2, Building2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { effectOf, isCredit, isLedgerType, todayInIndia } from '../lib/ledger';
 
 export const EXPENSE_CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Advance', 'Tools', 'Other'];
 
-export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expense }) {
+// The kinds of entry. The first four move a staff member's credit/debit balance.
+const KINDS = {
+  float: { name: 'Give Money', icon: HandCoins, who: 'Give to', hint: 'e.g. For Lakeview site work' },
+  spent: { name: 'Bill / Spent', icon: Receipt, who: 'Who spent it', hint: 'e.g. Auto fare for site visit at Andheri East' },
+  returned: { name: 'Money Back', icon: Undo2, who: 'Who gave it back', hint: 'e.g. Balance cash returned' },
+  collected: { name: 'From Client', icon: Wallet, who: 'Employee who collected it', hint: 'e.g. Cash payment collected on delivery' },
+  given: { name: 'Salary / Office', icon: Building2, who: 'Employee', hint: 'e.g. Office rent for December' },
+};
+const rs = (n) => `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN')}`;
+
+// startType / startEmployee / startAmount prefill a new entry; balanceFor(employeeId, exceptEntryId)
+// gives that person's balance today.
+export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expense, startType = 'given', startEmployee = '', startAmount = '', balanceFor }) {
   const isEdit = !!expense;
-  const [type, setType] = useState('given'); // 'given' | 'collected'
+  const [type, setType] = useState('given'); // a key of KINDS
   const [employeeName, setEmployeeName] = useState('');
   const [category, setCategory] = useState('Conveyance');
   const [clientName, setClientName] = useState('');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayInIndia());
   const [purpose, setPurpose] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -29,40 +42,54 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
       setCategory(expense.category || 'Conveyance');
       setClientName(expense.clientName || '');
       setAmount(expense.amount || '');
-      setDate(expense.date || new Date().toISOString().split('T')[0]);
+      setDate(expense.date || todayInIndia());
       setPurpose(expense.purpose || '');
     } else {
-      setType('given');
-      setEmployeeName('');
+      setType(startType);
+      setEmployeeName(startEmployee);
       setCategory('Conveyance');
       setClientName('');
-      setAmount('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setAmount(startAmount);
+      setDate(todayInIndia());
       setPurpose('');
     }
-  }, [isOpen, expense]);
+  }, [isOpen, expense, startType, startEmployee, startAmount]);
 
   if (!isOpen) return null;
 
   // A typed name only links to the advance-balance ledger if it exactly
   // matches an active employee; otherwise it's just recorded as free text
   // (e.g. a temp worker not yet in the Employees list).
-  const matchedEmployee = activeEmployees.find(e => e.name.trim().toLowerCase() === employeeName.trim().toLowerCase());
+  const sameName = (e) => e.name.trim().toLowerCase() === employeeName.trim().toLowerCase();
+  // Somebody who left can still return money or be paid what the office owes them.
+  const matchedEmployee = activeEmployees.find(sameName) || (isLedgerType(type) ? employees.find(sameName) : undefined);
   const willAffectBalance = type === 'given' && category === 'Advance' && matchedEmployee;
+  // Editing an entry without changing its name keeps it tied to the same employee, even if they
+  // have since left or been renamed.
+  const nameUnchanged = isEdit && employeeName.trim() === (expense.employeeName || '').trim();
+  const linkedId = matchedEmployee ? matchedEmployee.id : nameUnchanged ? expense.employeeId : null;
+
+  const onLedger = isLedgerType(type);
+  // Bills are never salary or a salary advance.
+  const categories = type === 'given' ? EXPENSE_CATEGORIES : type === 'spent' ? EXPENSE_CATEGORIES.filter(c => c !== 'Salary' && c !== 'Advance') : [];
+  const chosenCategory = categories.includes(category) ? category : categories[0];
+  const balanceBefore = onLedger && linkedId && balanceFor ? balanceFor(linkedId, expense?.id) : null;
+  const balanceAfter = balanceBefore === null ? null : balanceBefore + effectOf({ type, amount });
 
   const handleSave = async () => {
     const amt = parseFloat(amount);
     if (!employeeName.trim()) { toast.error('Enter or select an employee'); return; }
     if (isNaN(amt) || amt <= 0) { toast.error('Enter a valid amount'); return; }
+    if (onLedger && !linkedId) { toast.error('Choose the staff member from the list'); return; }
     if (type === 'collected' && !clientName.trim()) { toast.error('Enter which client the money was collected from'); return; }
 
     setSaving(true);
     try {
       const payload = {
-        employeeId: matchedEmployee ? matchedEmployee.id : null,
+        employeeId: linkedId || null,
         employeeName: matchedEmployee ? matchedEmployee.name : employeeName.trim(),
         type,
-        category: type === 'given' ? category : undefined,
+        category: chosenCategory,
         clientName: type === 'collected' ? clientName.trim() : undefined,
         amount: amt,
         date,
@@ -73,9 +100,9 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
       const saved = await res.json();
-      toast.success(isEdit ? 'Expense updated' : `₹${amt.toLocaleString('en-IN')} recorded for ${payload.employeeName}`);
+      toast.success(isEdit ? 'Entry updated' : `₹${amt.toLocaleString('en-IN')} recorded for ${payload.employeeName}`);
       if (saved.salarySlip === 'created') toast.success('Salary slip created on the Salary page');
       else if (saved.salarySlip === 'updated') toast.success('Salary slip updated');
       else if (saved.salarySlip === 'removed') toast.success('Linked salary slip removed');
@@ -83,7 +110,7 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
       onSaved(saved);
       onClose();
     } catch (err) {
-      toast.error('Failed to save expense');
+      toast.error(err.message || 'Failed to save entry');
     } finally {
       setSaving(false);
     }
@@ -106,37 +133,35 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
 
         <div className="overflow-y-auto p-6 space-y-4">
 
-          {/* Type toggle -- two fundamentally different directions of money movement */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setType('given')}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                type === 'given'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300'
-              }`}
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              Given to Employee
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('collected')}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                type === 'collected'
-                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-purple-300'
-              }`}
-            >
-              <ArrowDownLeft className="w-4 h-4" />
-              Collected from Client
-            </button>
+          {/* Kind of entry */}
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Kind of entry">
+            {Object.entries(KINDS).map(([key, kind]) => {
+              const Icon = kind.icon;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={type === key}
+                  onClick={() => setType(key)}
+                  className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl text-xs font-semibold border transition-all ${
+                    type === key
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {kind.name}
+                  <span className={`text-[10px] font-medium ${type === key ? 'text-blue-100' : key === 'given' ? 'text-slate-500' : isCredit(key) ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {key === 'given' ? 'Not in balance' : isCredit(key) ? '+ Credit' : '- Debit'}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              {type === 'given' ? 'Employee' : 'Employee who collected it'} <span className="text-red-500">*</span>
+              {KINDS[type].who} <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
@@ -156,7 +181,7 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
                 <p className="text-xs text-slate-400 mt-1.5">
                   Current advance balance: <span className="font-semibold text-rose-600">₹{(matchedEmployee.advanceBalance || 0).toLocaleString('en-IN')}</span>
                 </p>
-              ) : employeeName.trim() && (
+              ) : employeeName.trim() && !linkedId && (
                 <p className="text-xs text-slate-400 mt-1.5">
                   Not an existing employee -- this will be recorded as a note only, without affecting any advance balance.
                 </p>
@@ -203,17 +228,17 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
             </div>
           </div>
 
-          {type === 'given' && (
+          {categories.length > 0 && (
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Category</label>
               <div className="flex flex-wrap gap-2">
-                {EXPENSE_CATEGORIES.map(cat => (
+                {categories.map(cat => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                      category === cat
+                      chosenCategory === cat
                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                         : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300'
                     }`}
@@ -229,7 +254,7 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
             <label className="block text-xs font-semibold text-slate-600 mb-1.5">Purpose / Note</label>
             <textarea
               rows={2}
-              placeholder={type === 'given' ? "e.g. Auto fare for site visit at Andheri East" : "e.g. Cash payment collected on delivery"}
+              placeholder={KINDS[type].hint}
               value={purpose}
               onChange={e => setPurpose(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 resize-none"
@@ -246,9 +271,14 @@ export default function ExpenseModal({ isOpen, onClose, onSaved, employees, expe
               A salary slip for this amount will be created automatically on the Salary page (month taken from the date). Editing or deleting this entry updates the slip too.
             </div>
           )}
-          {type === 'collected' && (
-            <div className="bg-purple-50 border border-purple-100 rounded-xl px-3.5 py-2.5 text-xs text-purple-700">
-              This tracks cash the employee is holding on the company's behalf. It does not touch any salary balance -- mark it "Remitted" once they've handed it over.
+          {balanceAfter !== null && (
+            <div className="bg-blue-50 border border-blue-100 rounded-xl px-3.5 py-2.5 text-sm text-slate-700" aria-live="polite">
+              <p className="flex flex-wrap items-center gap-x-2">
+                Balance: <span className="tabular-nums">{rs(balanceBefore)}</span>
+                <ArrowRight className="w-4 h-4" aria-label="becomes" />
+                <b className={`tabular-nums ${balanceAfter < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{rs(balanceAfter)}</b>
+              </p>
+              {balanceAfter < 0 && <p className="text-xs text-rose-600 mt-0.5">Office has to pay them {rs(-balanceAfter)}.</p>}
             </div>
           )}
         </div>

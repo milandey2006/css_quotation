@@ -78,7 +78,17 @@ export async function fetchExpenses() {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `Failed to load expenses (${res.status})`);
   }
-  return res.json(); // [{ id, category, amount, date, purpose, status, hasPhoto }]
+  return res.json(); // [{ id, type, category, credit, editable, amount, date, purpose, status, hasPhoto }]
+}
+
+// { balance, opening, received, spent, returned } -- the employee's own expense money.
+export async function fetchBalance() {
+  const token = await getToken();
+  const res = await fetch(`${API_BASE_URL}/api/mobile/expenses/balance`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`Failed to load balance (${res.status})`);
+  return res.json();
 }
 
 export async function editExpense(id, { category, amount, purpose }) {

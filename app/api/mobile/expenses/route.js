@@ -4,6 +4,7 @@ import { put } from '@vercel/blob';
 import { db } from '../../../../db';
 import { expenses } from '../../../../db/schema';
 import { authenticateDevice } from '../_lib/auth';
+import { ENTRY_TYPES, isCredit, todayInIndia } from '../../../lib/ledger';
 
 // Categories a field employee may log from the app. "Advance" is deliberately
 // excluded — that's an admin-only entry that affects salary balances.
@@ -26,7 +27,12 @@ export async function GET(request) {
 
     const formatted = rows.map((r) => ({
       id: r.id,
-      category: r.category,
+      type: r.type,
+      // Money in/out entries have no category of their own; app v1.9 and older shows this field.
+      category: r.category || ENTRY_TYPES[r.type]?.label || 'Other',
+      credit: isCredit(r.type),
+      // Only what they logged themselves, and only until the office has checked it.
+      editable: r.source === 'employee' && r.status === 'pending',
       amount: r.amount,
       date: r.date,
       purpose: r.purpose,
@@ -78,10 +84,12 @@ export async function POST(request) {
       .values({
         employeeId: employee.id,
         employeeName: employee.name,
-        type: 'given', // reimbursement-style; never affects advance balance (only category=Advance does, which is blocked here)
+        // A bill is a debit: it comes out of the money they were given. Salary received is only
+        // a record, so it stays an office payment and never touches their balance.
+        type: cat === 'Salary' ? 'given' : 'spent',
         category: cat,
         amount: roundedAmount,
-        date: date || new Date().toISOString().split('T')[0],
+        date: date || todayInIndia(),
         purpose: purpose || '',
         status: 'pending',
         receiptPhotoUrl,

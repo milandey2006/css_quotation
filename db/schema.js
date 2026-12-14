@@ -148,13 +148,13 @@ export const expenses = pgTable('expenses', {
   id: serial('id').primaryKey(),
   employeeId: integer('employee_id'), // references employees.id; nullable so a deleted employee doesn't orphan the record
   employeeName: text('employee_name').notNull(), // snapshot at time of entry, survives employee edits/deletion
-  type: text('type').notNull().default('given'), // 'given' (company -> employee) | 'collected' (employee collected cash from a client, owes it back to the company)
-  category: text('category').notNull().default('Conveyance'), // Conveyance, Fuel, Food, Advance, Tools, Other -- only used when type='given'
+  type: text('type').notNull().default('given'), // 'given' (office payment: rent, salary, salary advance... no effect on staff balance) | staff credit/debit, see app/lib/ledger.js: 'float' | 'collected' | 'spent' | 'returned'
+  category: text('category').notNull().default('Conveyance'), // Conveyance, Fuel, Food, Salary, Advance, Tools, Other -- used for 'given' and 'spent', '' for the rest
   clientName: text('client_name'), // only used when type='collected'
   amount: integer('amount').notNull(),
   date: text('date').notNull(), // YYYY-MM-DD
   purpose: text('purpose'), // free-text reason/note
-  status: text('status').default('pending'), // pending | settled (meaning depends on type: deducted-from-salary for 'given', or remitted-to-company for 'collected')
+  status: text('status').default('pending'), // pending | settled (meaning depends on type: deducted-from-salary for 'given', checked by the office for 'spent'; the rest are always settled)
   receiptPhotoUrl: text('receipt_photo_url'), // optional proof photo (Vercel Blob); auto-deleted ~10 days after creation by the cron cleanup
   source: text('source').default('admin'), // 'admin' (entered on dashboard) | 'employee' (logged from the mobile app)
   createdAt: timestamp('created_at').defaultNow(),

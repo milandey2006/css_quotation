@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { fetchExpenses, submitExpense, editExpense } from '../lib/api';
+import { fetchBalance, fetchExpenses, submitExpense, editExpense } from '../lib/api';
 
 const CATEGORIES = ['Conveyance', 'Fuel', 'Food', 'Salary', 'Tools', 'Other'];
+
+const rs = (n) => `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN')}`;
 
 function fmtDate(d) {
   return new Date(d).toLocaleDateString([], { day: 'numeric', month: 'short' });
@@ -20,8 +22,11 @@ export default function ExpensesScreen() {
   const [items, setItems] = useState([]);
   const [listStatus, setListStatus] = useState('loading'); // loading | done | error
 
+  const [money, setMoney] = useState(null); // balance card; hidden when it can't be loaded
+
   const load = async () => {
     setListStatus('loading');
+    fetchBalance().then(setMoney).catch(() => setMoney(null));
     try {
       setItems(await fetchExpenses());
       setListStatus('done');
@@ -58,7 +63,7 @@ export default function ExpensesScreen() {
   };
 
   const startEdit = (item) => {
-    if (item.status !== 'pending') return; // settled expenses are locked
+    if (!item.editable) return; // office entries and checked expenses are locked
     setEditingId(item.id);
     setCategory(item.category);
     setAmount(String(item.amount));
@@ -84,7 +89,7 @@ export default function ExpensesScreen() {
           category,
           amount: Number(amount),
           purpose,
-          date: new Date().toISOString().split('T')[0],
+          date: new Date().toLocaleDateString('en-CA'),
           photoBase64: photo || undefined,
         });
         // If a photo was attached but storage rejected it, tell the employee
@@ -95,7 +100,7 @@ export default function ExpensesScreen() {
             text: 'Expense saved, but the photo could not be uploaded. Please inform the office.',
           });
         } else {
-          setMsg({ type: 'success', text: 'Expense submitted for reimbursement.' });
+          setMsg({ type: 'success', text: 'Expense saved.' });
         }
         resetForm();
       }
@@ -109,6 +114,19 @@ export default function ExpensesScreen() {
 
   return (
     <div className="screen">
+      {money && (
+        <div className={`wallet ${money.balance < 0 ? 'owed' : ''}`}>
+          <p className="wallet-label">{money.balance < 0 ? 'Office has to pay you' : 'Money with you'}</p>
+          <p className="wallet-amount">{rs(Math.abs(money.balance))}</p>
+          <dl className="wallet-grid">
+            <div><dt>From last month</dt><dd>{rs(money.opening)}</dd></div>
+            <div><dt>Received</dt><dd>{rs(money.received)}</dd></div>
+            <div><dt>Spent</dt><dd>{rs(money.spent)}</dd></div>
+            <div><dt>Returned</dt><dd>{rs(money.returned)}</dd></div>
+          </dl>
+        </div>
+      )}
+
       <div className="card">
         <h2>{editingId ? 'Edit Expense' : 'Add Expense'}</h2>
 
@@ -187,7 +205,8 @@ export default function ExpensesScreen() {
         ) : (
           <div className="expense-list">
             {items.map((e) => {
-              const editable = e.status === 'pending';
+              const { editable } = e;
+              const onBalance = e.type !== 'given'; // salary and old entries don't touch the balance
               return (
                 <button
                   key={e.id}
@@ -203,11 +222,16 @@ export default function ExpensesScreen() {
                     {e.purpose ? <span className="expense-note">{e.purpose}</span> : null}
                   </div>
                   <div className="expense-right">
-                    <span className="expense-amt">₹{e.amount}</span>
-                    <span className={`expense-status ${e.status === 'settled' ? 'settled' : 'pending'}`}>
-                      {e.status === 'settled' ? 'Settled' : 'Pending'}
-                      {editable && <span className="edit-hint"> ✏️</span>}
+                    <span className={`expense-amt ${e.credit ? 'credit' : ''}`}>
+                      {onBalance && (e.credit ? '+' : '-')}
+                      {rs(e.amount)}
                     </span>
+                    {(e.type === 'spent' || e.type === 'given') && (
+                      <span className={`expense-status ${e.status === 'settled' ? 'settled' : 'pending'}`}>
+                        {e.status === 'settled' ? (e.type === 'spent' ? 'Checked' : 'Settled') : 'Pending'}
+                        {editable && <span className="edit-hint"> ✏️</span>}
+                      </span>
+                    )}
                     <span className="expense-date">{fmtDate(e.date)}</span>
                   </div>
                 </button>

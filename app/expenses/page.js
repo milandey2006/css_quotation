@@ -11,6 +11,8 @@ import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import ConfirmModal from '../components/ConfirmModal';
 import ExpenseModal, { EXPENSE_CATEGORIES } from '../components/ExpenseModal';
+import StaffLedger from './StaffLedger';
+import { ENTRY_TYPES, balanceOf, hasStatus, isCredit, isLedgerType, monthReport, todayInIndia } from '../lib/ledger';
 import { Wallet, Plus, Edit, Trash2, CheckCircle2, Undo2, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 
 const CATEGORY_COLORS = {
@@ -22,6 +24,10 @@ const CATEGORY_COLORS = {
   Tools: 'bg-slate-100 text-slate-700 border-slate-200',
   Other: 'bg-slate-50 text-slate-600 border-slate-200',
 };
+
+// The button on an entry that says what has been done about it.
+const settledWord = (type) => (type === 'spent' ? 'Checked' : 'Deducted');
+const pendingWord = (type) => (type === 'spent' ? 'Not checked' : 'Pending');
 
 export default function ExpensesPage() {
   const { user, isLoaded } = useUser();
@@ -47,7 +53,9 @@ export default function ExpensesPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [monthPick, setMonthPick] = useState(''); // 'YYYY-MM', a convenience that fills dateFrom/dateTo
+  const [tab, setTab] = useState('entries'); // 'entries' | 'ledger'
   const [modalOpen, setModalOpen] = useState(false);
+  const [prefill, setPrefill] = useState({}); // { type, name, amount } for a new entry
   const [editingExpense, setEditingExpense] = useState(null);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, id: null });
 
@@ -93,8 +101,7 @@ export default function ExpensesPage() {
       if (!res.ok) throw new Error();
       const updated = await res.json();
       setExpenses(prev => prev.map(e => e.id === updated.id ? updated : e));
-      const settledLabel = expense.type === 'collected' ? 'remitted' : 'deducted';
-      toast.success(newStatus === 'settled' ? `Marked as ${settledLabel}` : 'Marked as pending');
+      toast.success(`Marked as ${(newStatus === 'settled' ? settledWord : pendingWord)(expense.type).toLowerCase()}`);
     } catch {
       toast.error('Failed to update status');
     }
@@ -122,7 +129,7 @@ export default function ExpensesPage() {
       (e.clientName || '').toLowerCase().includes(q);
     const matchesType = typeFilter === 'All' || e.type === typeFilter;
     const matchesCategory = categoryFilter === 'All' || e.category === categoryFilter;
-    const matchesStatus = statusFilter === 'All' || e.status === statusFilter;
+    const matchesStatus = statusFilter === 'All' || (hasStatus(e.type) && e.status === statusFilter);
     const matchesEmployee = employeeFilter === 'All' || e.employeeName === employeeFilter;
     // e.date is a plain 'YYYY-MM-DD' string, so lexicographic comparison is
     // already chronological -- no Date parsing/timezone issues. Filling only
@@ -139,20 +146,20 @@ export default function ExpensesPage() {
   // leave in the table. Shown as a footer under the table, and as the
   // per-employee card once a specific employee is chosen.
   const filteredSummary = useMemo(() => {
-    const givenRows = filteredExpenses.filter(e => e.type === 'given');
-    const collectedRows = filteredExpenses.filter(e => e.type === 'collected');
-    const sum = (rows) => rows.reduce((s, e) => s + Number(e.amount || 0), 0);
-
-    const given = sum(givenRows);
-    const collected = sum(collectedRows);
-    // "Pending" = not yet settled. For given, it's still to be deducted from
-    // salary; for collected, it's cash the employee still owes the company.
-    const givenPending = sum(givenRows.filter(e => e.status !== 'settled'));
-    const collectedPending = sum(collectedRows.filter(e => e.status !== 'settled'));
-    return { given, collected, givenPending, collectedPending, count: filteredExpenses.length };
+    const sum = (type) => filteredExpenses.filter(e => e.type === type).reduce((s, e) => s + Number(e.amount || 0), 0);
+    return {
+      office: sum('given'),
+      officePending: filteredExpenses.filter(e => e.type === 'given' && e.status !== 'settled').reduce((s, e) => s + Number(e.amount || 0), 0),
+      credit: sum('float') + sum('collected'),
+      debit: sum('spent') + sum('returned'),
+      count: filteredExpenses.length,
+    };
   }, [filteredExpenses]);
 
-  const employeeSummary = employeeFilter === 'All' ? null : filteredSummary;
+  // The chosen employee's credit/debit balance today, whatever period is on screen.
+  const balanceFor = (employeeId, exceptId) => balanceOf(expenses.filter(e => e.employeeId === employeeId && e.id !== exceptId));
+  const chosenEmployee = employeeFilter === 'All' ? null : employees.find(e => e.name === employeeFilter);
+  const employeeSummary = employeeFilter === 'All' ? null : { ...filteredSummary, balance: chosenEmployee ? balanceFor(chosenEmployee.id) : 0 };
 
   const periodLabel = monthPick
     ? new Date(`${monthPick}-01`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -169,17 +176,21 @@ export default function ExpensesPage() {
       return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     };
 
-    const givenThisMonth = expenses.filter(e => e.type === 'given' && isThisMonth(e))
+    const givenThisMonth = expenses.filter(e => (e.type === 'given' || e.type === 'float') && isThisMonth(e))
       .reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
     const pendingAdvance = expenses.filter(e => e.type === 'given' && e.category === 'Advance' && e.status === 'pending')
       .reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
-    const owedByEmployees = expenses.filter(e => e.type === 'collected' && e.status === 'pending')
-      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const { people } = monthReport(expenses, todayInIndia().slice(0, 7), employees);
+    const withStaff = people.reduce((sum, p) => sum + Math.max(0, p.closing), 0);
+    const owedToStaff = people.reduce((sum, p) => sum + Math.max(0, -p.closing), 0);
 
-    return { givenThisMonth, pendingAdvance, owedByEmployees };
-  }, [expenses]);
+    return { givenThisMonth, pendingAdvance, withStaff, owedToStaff };
+  }, [expenses, employees]);
+
+  const openNew = (start = {}) => { setEditingExpense(null); setPrefill(start); setModalOpen(true); };
+  const openEdit = (e) => { setEditingExpense(expenses.find(x => x.id === e.id) || e); setModalOpen(true); };
 
   const columns = [
     {
@@ -189,15 +200,14 @@ export default function ExpensesPage() {
     {
       key: 'type', label: 'Type', mobile: 'badge',
       render: (e) => (
-        e.type === 'collected' ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border bg-purple-50 text-purple-700 border-purple-200">
-            <ArrowDownLeft className="w-3 h-3" /> Collected
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border bg-blue-50 text-blue-700 border-blue-200">
-            <ArrowUpRight className="w-3 h-3" /> Given
-          </span>
-        )
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${
+          !isLedgerType(e.type) ? 'bg-blue-50 text-blue-700 border-blue-200'
+            : isCredit(e.type) ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-rose-50 text-rose-700 border-rose-200'
+        }`}>
+          {isCredit(e.type) ? <ArrowDownLeft className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+          {ENTRY_TYPES[e.type]?.label || e.type}
+        </span>
       ),
     },
     {
@@ -221,7 +231,7 @@ export default function ExpensesPage() {
       render: (e) => (
         e.type === 'collected' ? (
           <span className="text-slate-600">from <span className="font-medium text-slate-800">{e.clientName || '-'}</span></span>
-        ) : (
+        ) : !e.category ? <span className="text-slate-400">-</span> : (
           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${CATEGORY_COLORS[e.category] || CATEGORY_COLORS.Other}`}>
             {e.category}
           </span>
@@ -248,7 +258,8 @@ export default function ExpensesPage() {
     {
       key: 'status', label: 'Status', mobile: 'badge',
       render: (e) => {
-        const settledLabel = e.type === 'collected' ? 'Remitted' : 'Deducted';
+        if (!hasStatus(e.type)) return <span className="text-slate-400">-</span>;
+        const settledLabel = settledWord(e.type);
         return (
           <button
             onClick={() => toggleStatus(e)}
@@ -260,7 +271,7 @@ export default function ExpensesPage() {
             title={e.status === 'settled' ? 'Click to mark as pending again' : `Click to mark as ${settledLabel.toLowerCase()}`}
           >
             {e.status === 'settled' ? <CheckCircle2 className="w-3 h-3" /> : <Undo2 className="w-3 h-3" />}
-            {e.status === 'settled' ? settledLabel : 'Pending'}
+            {e.status === 'settled' ? settledLabel : pendingWord(e.type)}
           </button>
         );
       },
@@ -270,7 +281,7 @@ export default function ExpensesPage() {
       render: (e) => (
         <div className="flex items-center justify-end gap-1">
           <button
-            onClick={() => { setEditingExpense(e); setModalOpen(true); }}
+            onClick={() => openEdit(e)}
             className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
             title="Edit"
           >
@@ -295,15 +306,42 @@ export default function ExpensesPage() {
         <PageHeader
           icon={Wallet}
           title="Expense Management"
-          subtitle="Track payments given to employees and cash they've collected on the company's behalf."
-          search={{ value: searchTerm, onChange: setSearchTerm, placeholder: 'Search employee, client, purpose...' }}
+          subtitle="Office payments, money given to staff, what they spent, and what is still with them."
+          search={tab === 'entries' ? { value: searchTerm, onChange: setSearchTerm, placeholder: 'Search employee, client, purpose...' } : undefined}
           actions={
-            <Button icon={Plus} onClick={() => { setEditingExpense(null); setModalOpen(true); }}>
+            <Button icon={Plus} onClick={() => openNew({ type: tab === 'ledger' ? 'float' : 'given' })}>
               Record Entry
             </Button>
           }
         />
 
+        <div role="tablist" aria-label="Expenses view" className="inline-flex p-1 mb-5 bg-slate-100 border border-slate-200 rounded-xl">
+          {[['entries', 'All Entries'], ['ledger', 'Credit / Debit']].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${tab === key ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'ledger' ? (
+          <StaffLedger
+            expenses={expenses}
+            employees={employees}
+            loading={loading}
+            onAdd={openNew}
+            onEdit={openEdit}
+            onDelete={(e) => setConfirmModal({ isOpen: true, id: e.id })}
+            onToggle={(e) => toggleStatus(expenses.find(x => x.id === e.id))}
+          />
+        ) : (
+        <>
         {/* Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           <Card className="p-4">
@@ -314,9 +352,10 @@ export default function ExpensesPage() {
             <p className="text-xs font-semibold text-amber-600 uppercase tracking-wide mb-1">Pending Advance (Salary)</p>
             <p className="text-2xl font-bold text-amber-700">₹{totals.pendingAdvance.toLocaleString('en-IN')}</p>
           </Card>
-          <Card className="p-4 bg-purple-50/60 border-purple-100">
-            <p className="text-xs font-semibold text-purple-600 uppercase tracking-wide mb-1">Owed by Employees</p>
-            <p className="text-2xl font-bold text-purple-700">₹{totals.owedByEmployees.toLocaleString('en-IN')}</p>
+          <Card className="p-4 bg-emerald-50/60 border-emerald-100">
+            <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-1">Money With Staff Now</p>
+            <p className="text-2xl font-bold text-emerald-700">₹{totals.withStaff.toLocaleString('en-IN')}</p>
+            {totals.owedToStaff > 0 && <p className="text-xs font-medium text-rose-600 mt-0.5">Office has to pay staff ₹{totals.owedToStaff.toLocaleString('en-IN')}</p>}
           </Card>
         </div>
 
@@ -334,14 +373,13 @@ export default function ExpensesPage() {
           </select>
           <select
             value={typeFilter}
-            onChange={e => setTypeFilter(e.target.value)}
+            onChange={e => { setTypeFilter(e.target.value); if (e.target.value !== 'All' && !hasStatus(e.target.value)) setCategoryFilter('All'); }}
             className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 cursor-pointer"
           >
-            <option value="All">Given &amp; Collected</option>
-            <option value="given">Given to Employee</option>
-            <option value="collected">Collected from Client</option>
+            <option value="All">All Types</option>
+            {Object.entries(ENTRY_TYPES).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}
           </select>
-          {typeFilter !== 'collected' && (
+          {(typeFilter === 'All' || hasStatus(typeFilter)) && (
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
@@ -357,8 +395,8 @@ export default function ExpensesPage() {
             className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 cursor-pointer"
           >
             <option value="All">All Statuses</option>
-            <option value="pending">Pending</option>
-            <option value="settled">Settled</option>
+            <option value="pending">Pending / Not checked</option>
+            <option value="settled">Settled / Checked</option>
           </select>
           <input
             type="month"
@@ -405,20 +443,22 @@ export default function ExpensesPage() {
                 <p className="text-[11px] text-slate-500 mt-0.5">{employeeSummary.count} {employeeSummary.count === 1 ? 'entry' : 'entries'} in this period</p>
               </div>
               <div className="flex flex-wrap gap-4">
-                <div className="text-right min-w-[110px]">
-                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Given</p>
-                  <p className="text-xl font-bold text-slate-900">₹{employeeSummary.given.toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] font-medium text-amber-600">₹{employeeSummary.givenPending.toLocaleString('en-IN')} to deduct</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Office payments</p>
+                  <p className="text-xl font-bold text-slate-900">₹{employeeSummary.office.toLocaleString('en-IN')}</p>
+                  {employeeSummary.officePending > 0 && <p className="text-[11px] font-medium text-amber-600">₹{employeeSummary.officePending.toLocaleString('en-IN')} pending</p>}
                 </div>
-                <div className="text-right min-w-[110px]">
-                  <p className="text-[10px] font-semibold text-purple-500 uppercase tracking-wide">Collected</p>
-                  <p className="text-xl font-bold text-purple-700">₹{employeeSummary.collected.toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] font-medium text-amber-600">₹{employeeSummary.collectedPending.toLocaleString('en-IN')} to remit</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wide">Credit (in)</p>
+                  <p className="text-xl font-bold text-emerald-700">₹{employeeSummary.credit.toLocaleString('en-IN')}</p>
                 </div>
-                <div className="text-right min-w-[120px] border-l border-blue-200 pl-4">
-                  <p className="text-[10px] font-semibold text-amber-600 uppercase tracking-wide">Pending to Settle</p>
-                  <p className="text-xl font-bold text-amber-700">₹{(employeeSummary.givenPending + employeeSummary.collectedPending).toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] text-slate-500">deduct + remit</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-rose-600 uppercase tracking-wide">Debit (out)</p>
+                  <p className="text-xl font-bold text-rose-700">₹{employeeSummary.debit.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="text-right min-w-[110px] border-l border-blue-200 pl-4">
+                  <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">{employeeSummary.balance < 0 ? 'Office to pay now' : 'With them now'}</p>
+                  <p className={`text-xl font-bold ${employeeSummary.balance < 0 ? 'text-rose-600' : 'text-slate-900'}`}>₹{Math.abs(employeeSummary.balance).toLocaleString('en-IN')}</p>
                 </div>
               </div>
             </div>
@@ -446,22 +486,25 @@ export default function ExpensesPage() {
                 <p className="text-[11px] text-slate-500 mt-0.5">{filteredSummary.count} {filteredSummary.count === 1 ? 'entry' : 'entries'}</p>
               </div>
               <div className="flex flex-wrap gap-4">
-                <div className="text-right min-w-[110px]">
-                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Given</p>
-                  <p className="text-lg font-bold text-slate-900">₹{filteredSummary.given.toLocaleString('en-IN')}</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Office payments</p>
+                  <p className="text-lg font-bold text-slate-900">₹{filteredSummary.office.toLocaleString('en-IN')}</p>
+                  {filteredSummary.officePending > 0 && <p className="text-[11px] font-medium text-amber-600">₹{filteredSummary.officePending.toLocaleString('en-IN')} pending</p>}
                 </div>
-                <div className="text-right min-w-[110px]">
-                  <p className="text-[10px] font-semibold text-purple-500 uppercase tracking-wide">Collected</p>
-                  <p className="text-lg font-bold text-purple-700">₹{filteredSummary.collected.toLocaleString('en-IN')}</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wide">Credit (in)</p>
+                  <p className="text-lg font-bold text-emerald-700">₹{filteredSummary.credit.toLocaleString('en-IN')}</p>
                 </div>
-                <div className="text-right min-w-[120px] border-l border-slate-200 pl-4">
-                  <p className="text-[10px] font-semibold text-amber-600 uppercase tracking-wide">Pending to Settle</p>
-                  <p className="text-lg font-bold text-amber-700">₹{(filteredSummary.givenPending + filteredSummary.collectedPending).toLocaleString('en-IN')}</p>
+                <div className="text-right min-w-[100px]">
+                  <p className="text-[10px] font-semibold text-rose-600 uppercase tracking-wide">Debit (out)</p>
+                  <p className="text-lg font-bold text-rose-700">₹{filteredSummary.debit.toLocaleString('en-IN')}</p>
                 </div>
               </div>
             </div>
           )}
         </Card>
+        </>
+        )}
       </div>
 
       <ExpenseModal
@@ -469,6 +512,10 @@ export default function ExpensesPage() {
         onClose={() => { setModalOpen(false); setEditingExpense(null); }}
         employees={employees}
         expense={editingExpense}
+        startType={prefill.type}
+        startEmployee={prefill.name}
+        startAmount={prefill.amount}
+        balanceFor={balanceFor}
         onSaved={() => fetchData()}
       />
 

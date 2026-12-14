@@ -27,6 +27,9 @@ export async function PUT(request, { params }) {
     if (existing.employeeId !== employee.id) {
       return NextResponse.json({ error: 'Not your expense' }, { status: 403 });
     }
+    if (existing.source !== 'employee') {
+      return NextResponse.json({ error: 'This entry was made by the office and can only be changed there.' }, { status: 403 });
+    }
     if (existing.status !== 'pending') {
       return NextResponse.json({ error: 'This expense has already been settled and can no longer be edited.' }, { status: 409 });
     }
@@ -39,9 +42,14 @@ export async function PUT(request, { params }) {
     }
     const cat = ALLOWED_CATEGORIES.includes(category) ? category : existing.category;
 
+    // Salary received is an office payment (no effect on their balance); everything else is a bill.
+    let type = existing.type;
+    if (cat === 'Salary') type = 'given';
+    else if (existing.category === 'Salary') type = 'spent';
+
     const [updated] = await db
       .update(expenses)
-      .set({ category: cat, amount: roundedAmount, purpose: purpose ?? existing.purpose })
+      .set({ type, category: cat, amount: roundedAmount, purpose: purpose ?? existing.purpose })
       .where(eq(expenses.id, expenseId))
       .returning();
 

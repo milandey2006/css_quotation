@@ -3,6 +3,7 @@ import { expenses, employees } from '../../../../db/schema';
 import { NextResponse } from 'next/server';
 import { eq, sql } from 'drizzle-orm';
 import { syncSalarySlip, removeSalarySlipFor } from '../../../lib/salaryFromExpense';
+import { entryCategory, hasStatus, isEntryType } from '../../../lib/ledger';
 
 // Only a "given to employee, category=Advance" entry merges into the salary
 // advance balance -- see app/api/expenses/route.js for the full reasoning.
@@ -23,13 +24,18 @@ export async function PUT(request, { params }) {
 
     const newAmount = Math.round(Number(amount));
     const newEmployeeId = employeeId || null;
-    const entryType = type === 'collected' ? 'collected' : 'given';
-    const newCategory = entryType === 'given' ? (category || 'Conveyance') : null;
+    const entryType = type || existing.type;
+    if (!isEntryType(entryType)) {
+      return NextResponse.json({ error: 'Unknown kind of entry.' }, { status: 400 });
+    }
+    const newCategory = entryCategory(entryType, category);
+    // Something to tick off appears only when the kind changes to one that has it.
+    const newStatus = !hasStatus(entryType) ? 'settled' : hasStatus(existing.type) ? (status || existing.status) : 'pending';
 
     // Reconcile the advance balance by fully reversing whatever effect the OLD
     // row had, then fully applying whatever effect the NEW row has. This one
     // rule correctly handles every case -- amount changed, employee changed,
-    // category changed, or type flipped between given/collected -- without
+    // category changed, or type changed -- without
     // needing separate branches for each.
     const oldEffect = existing.employeeId && affectsAdvanceBalance(existing) ? existing.amount : 0;
     const newEffect = newEmployeeId && affectsAdvanceBalance({ type: entryType, category: newCategory }) ? newAmount : 0;
@@ -55,7 +61,7 @@ export async function PUT(request, { params }) {
         amount: newAmount,
         date: date || existing.date,
         purpose: purpose || '',
-        status: status || existing.status,
+        status: newStatus,
       })
       .where(eq(expenses.id, expenseId))
       .returning();

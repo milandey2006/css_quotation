@@ -3,13 +3,13 @@ import { expenses, employees } from '../../../db/schema';
 import { NextResponse } from 'next/server';
 import { desc, eq, sql } from 'drizzle-orm';
 import { syncSalarySlip } from '../../lib/salaryFromExpense';
+import { entryCategory, hasStatus, isEntryType, isLedgerType, todayInIndia } from '../../lib/ledger';
 
 // Only a "given to employee, category=Advance" entry is an actual salary
 // advance that should merge into employees.advanceBalance. Everything else --
 // reimbursement-style categories (Conveyance/Fuel/Food/Salary/Tools/Other -- a Salary entry is
-// salary already paid out, so it is recorded but never added to the advance), and any
-// "collected from client" entry -- is tracked for record-keeping only and must
-// never touch the salary deduction balance.
+// salary already paid out, so it is recorded but never added to the advance), and every
+// staff credit/debit entry (app/lib/ledger.js) -- must never touch the salary deduction balance.
 const affectsAdvanceBalance = (exp) => exp.type === 'given' && exp.category === 'Advance';
 
 export async function GET() {
@@ -31,18 +31,25 @@ export async function POST(request) {
     }
 
     const roundedAmount = Math.round(Number(amount));
-    const entryType = type === 'collected' ? 'collected' : 'given';
+    const entryType = type || 'given';
+    if (!isEntryType(entryType)) {
+      return NextResponse.json({ error: 'Unknown kind of entry.' }, { status: 400 });
+    }
+    // A credit/debit entry changes somebody's balance, so it must be tied to a real employee.
+    if (isLedgerType(entryType) && !employeeId) {
+      return NextResponse.json({ error: 'Choose the staff member from the list.' }, { status: 400 });
+    }
 
     const [inserted] = await db.insert(expenses).values({
       employeeId: employeeId || null,
       employeeName,
       type: entryType,
-      category: entryType === 'given' ? (category || 'Conveyance') : null,
+      category: entryCategory(entryType, category),
       clientName: entryType === 'collected' ? (clientName || '') : null,
       amount: roundedAmount,
-      date: date || new Date().toISOString().split('T')[0],
+      date: date || todayInIndia(),
       purpose: purpose || '',
-      status: 'pending',
+      status: hasStatus(entryType) ? 'pending' : 'settled',
     }).returning();
 
     // Salary-advance money given now, to be recovered later -- adds straight

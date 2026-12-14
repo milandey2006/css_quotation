@@ -692,6 +692,49 @@ body,
   color: var(--dim);
 }
 
+.expense-amt.credit {
+  color: #6ee7b7;
+}
+
+/* Balance card on My Expenses */
+.wallet {
+  background: var(--blue-hover);
+  border-radius: 16px;
+  padding: 18px;
+  color: #fff;
+}
+.wallet.owed {
+  background: #9f1239;
+}
+.wallet-label {
+  margin: 0;
+  font-size: 14px;
+}
+.wallet-amount {
+  margin: 2px 0 14px;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+}
+.wallet-grid dt {
+  font-size: 12px;
+}
+.wallet-grid dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Receipts */
 .form-head {
   display: flex;

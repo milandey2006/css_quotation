@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { DEFAULT_AD_IMAGE } from '../lib/adPage';
 
 // A4 at 200 dpi: sharp in print, small enough to upload.
 const MAX_W = 1654;
@@ -42,22 +43,6 @@ export default function AdPageOption({ show, image, onChange }) {
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
 
-  const toggle = async (checked) => {
-    onChange('meta', 'showAdPage', checked);
-    if (!checked || image) return;
-    // Start with the image used last time.
-    setBusy(true);
-    try {
-      const res = await fetch('/api/ad-image');
-      const last = res.ok ? (await res.json()).image : null;
-      if (last) onChange('meta', 'adImage', last);
-    } catch {
-      // No last image to offer; they can still choose one.
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const choose = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // so the same file can be chosen again
@@ -91,18 +76,14 @@ export default function AdPageOption({ show, image, onChange }) {
     <div className="mb-8">
       <h3 className="text-xs font-bold text-blue-500 uppercase tracking-widest mb-4">Advertisement Page</h3>
       <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
-        <input type="checkbox" checked={!!show} onChange={(e) => toggle(e.target.checked)} />
+        <input type="checkbox" checked={!!show} onChange={(e) => onChange('meta', 'showAdPage', e.target.checked)} />
         Add advertisement page after Terms &amp; Conditions
       </label>
 
       {show && (
         <div className="mt-3 flex items-start gap-4 border border-gray-100 rounded-lg p-4 bg-gray-50/50">
           <div className="w-[84px] h-[119px] shrink-0 bg-white border border-gray-200 rounded flex items-center justify-center overflow-hidden">
-            {image ? (
-              <img src={image} alt="Advertisement" className="w-full h-full object-contain" />
-            ) : (
-              <span className="text-[10px] text-gray-500 text-center px-1">{busy ? 'Loading…' : 'No image'}</span>
-            )}
+            <img src={image || DEFAULT_AD_IMAGE} alt="Advertisement" className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0">
             <input ref={fileRef} type="file" accept="image/*" onChange={choose} className="hidden" aria-label="Advertisement image" />
@@ -112,12 +93,20 @@ export default function AdPageOption({ show, image, onChange }) {
               onClick={() => fileRef.current?.click()}
               className="px-3 py-2 bg-blue-600 text-white text-xs font-semibold rounded hover:bg-blue-700 transition-colors disabled:opacity-60"
             >
-              {busy ? 'Please wait…' : image ? 'Change image' : 'Choose image'}
+              {busy ? 'Please wait…' : 'Change image'}
             </button>
+            {image && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onChange('meta', 'adImage', '')}
+                className="ml-2 px-3 py-2 border border-gray-300 text-gray-700 text-xs font-semibold rounded hover:bg-gray-100 transition-colors disabled:opacity-60"
+              >
+                Use our default image
+              </button>
+            )}
             <p className="text-xs text-gray-500 mt-2">
-              {image
-                ? 'This image fills one whole page. Next time just tick the box and it comes by itself.'
-                : 'The page is added once you choose an image.'}
+              {image ? 'Your own image, for this quotation only.' : 'Our default advertisement. It fills one whole page.'}
             </p>
             <p className="text-xs text-gray-500 mt-1">Best size: A4 portrait (2480 × 3508).</p>
           </div>

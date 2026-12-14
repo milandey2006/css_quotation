@@ -3,6 +3,7 @@ import Image from 'next/image';
 import React, { useState, useRef, useLayoutEffect } from 'react';
 import { numberToWords } from '../utils/numberConverter';
 import { CLIENT_CATEGORIES, CLIENT_LOGOS } from '../lib/clientData';
+import { DEFAULT_AD_IMAGE } from '../lib/adPage';
 
 const QuotationPreview = ({ data }) => {
   // --- Safe Data Access ---
@@ -17,7 +18,7 @@ const QuotationPreview = ({ data }) => {
 
   const isProforma = (safeData.type || '').toLowerCase().includes('proforma');
   // Optional full-page advertisement, right after the Terms & Conditions page.
-  const hasAdPage = !isProforma && !!safeData.showAdPage && !!safeData.adImage;
+  const hasAdPage = !isProforma && !!safeData.showAdPage;
 
   // --- Calculations ---
   const calculateRowTotal = (qty, price, gst) => {
@@ -605,7 +606,7 @@ const QuotationPreview = ({ data }) => {
         style={{ fontFamily: 'Inter, sans-serif' }}
       >
         {isAdPage ? (
-          <img src={safeData.adImage} alt="Advertisement" className="absolute inset-0 w-full h-full object-contain" />
+          <img src={safeData.adImage || DEFAULT_AD_IMAGE} alt="Advertisement" className="absolute inset-0 w-full h-full object-contain" />
         ) : (
         <>
         {/* Watermark */}

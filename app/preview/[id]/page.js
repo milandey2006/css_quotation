@@ -65,7 +65,15 @@ export default function PreviewPage({ params }) {
 
         // Auto print if requested
         if (searchParams.get('print') === 'true') {
-            setTimeout(() => window.print(), 500);
+            // Let the pages draw, then wait for their images (up to 8 seconds) so none prints blank.
+            setTimeout(async () => {
+                const images = [...document.images].filter((img) => !img.complete);
+                await Promise.race([
+                    Promise.all(images.map((img) => new Promise((done) => { img.onload = img.onerror = done; }))),
+                    new Promise((done) => setTimeout(done, 8000)),
+                ]);
+                window.print();
+            }, 500);
         }
      }
   }, [data, type, searchParams]);

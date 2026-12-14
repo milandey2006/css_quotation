@@ -16,6 +16,8 @@ const QuotationPreview = ({ data }) => {
   };
 
   const isProforma = (safeData.type || '').toLowerCase().includes('proforma');
+  // Optional full-page advertisement, right after the Terms & Conditions page.
+  const hasAdPage = !isProforma && !!safeData.showAdPage && !!safeData.adImage;
 
   // --- Calculations ---
   const calculateRowTotal = (qty, price, gst) => {
@@ -581,6 +583,7 @@ const QuotationPreview = ({ data }) => {
         footerPlacementResult = 'separate-totals';
       }
       result.push([]); // Terms & Conditions page
+      if (hasAdPage) result.push([]); // Advertisement page
       result.push([]); // Brands / Our Clients page
     }
 
@@ -592,6 +595,7 @@ const QuotationPreview = ({ data }) => {
   // --- Render Page Function ---
   const renderPage = (pageItems, pageIndex, pageCount) => {
     const showInlineTotals = isProforma && (pageIndex === pageCount - 1);
+    const isAdPage = hasAdPage && pageIndex === pageCount - 2; // just before Our Clients
 
     return (
       <div
@@ -600,6 +604,10 @@ const QuotationPreview = ({ data }) => {
         className={`bg-white shadow-2xl mx-auto w-[210mm] h-[297mm] p-10 relative text-sm text-gray-800 mb-8 overflow-hidden flex flex-col print:shadow-none print:mb-0 print:w-full print:h-[297mm] print:overflow-hidden print:mx-0 ${pageIndex < pageCount - 1 ? 'print:break-after-page' : ''}`}
         style={{ fontFamily: 'Inter, sans-serif' }}
       >
+        {isAdPage ? (
+          <img src={safeData.adImage} alt="Advertisement" className="absolute inset-0 w-full h-full object-contain" />
+        ) : (
+        <>
         {/* Watermark */}
         <div className="absolute inset-0 flex items-center justify-center opacity-[0.06] pointer-events-none z-0">
           <div className="w-[500px] h-[500px] flex items-center justify-center">
@@ -642,9 +650,9 @@ const QuotationPreview = ({ data }) => {
 
           {!isProforma && (() => {
             const brandsPageIdx = pageCount - 1;
-            const termsPageIdx = pageCount - 2;
-            const totalsPageIdx = footerPlacement === 'separate-totals' ? pageCount - 3 : -1;
-            const lastItemsPageIdx = footerPlacement === 'inline-totals' ? pageCount - 3 : -1;
+            const termsPageIdx = pageCount - (hasAdPage ? 3 : 2);
+            const totalsPageIdx = footerPlacement === 'separate-totals' ? termsPageIdx - 1 : -1;
+            const lastItemsPageIdx = footerPlacement === 'inline-totals' ? termsPageIdx - 1 : -1;
 
             if (pageIndex === brandsPageIdx) return renderBrandsPage();
             if (pageIndex === termsPageIdx) return renderTermsPage();
@@ -653,6 +661,8 @@ const QuotationPreview = ({ data }) => {
             return null;
           })()}
         </div>
+        </>
+        )}
       </div>
     );
   };
@@ -670,8 +680,9 @@ const QuotationPreview = ({ data }) => {
           }
         `}</style>
 
-      {/* Hidden measurement pass: real DOM layout drives pagination instead of guessed heuristics */}
-      <div style={{ position: 'absolute', top: 0, left: '-99999px', visibility: 'hidden', pointerEvents: 'none' }} aria-hidden="true">
+      {/* Hidden measurement pass: real DOM layout drives pagination instead of guessed heuristics.
+          Not printed: its height would add blank pages at the end. */}
+      <div className="print:hidden" style={{ position: 'absolute', top: 0, left: '-99999px', visibility: 'hidden', pointerEvents: 'none' }} aria-hidden="true">
         <div className="w-[210mm] h-[297mm] p-10 flex flex-col">
           <div className="flex flex-col flex-grow" ref={rulerInnerRef} />
         </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import RichTextEditor from './RichTextEditor';
 import { TERMS_TEMPLATES, getTermsTemplate } from '../lib/defaultTerms';
 import HighlightedTermsTextarea from './HighlightedTermsTextarea';
+import AdPageOption from './AdPageOption';
 import {
   DndContext, 
   closestCenter,
@@ -455,6 +456,10 @@ const QuotationForm = ({ data, onChange, onAddItem, onRemoveItem, onItemChange, 
            <p className="text-[10px] text-slate-400">The bold part of each line is the point heading — it appears bold in the preview too.</p>
          </div>
        </div>
+
+       {data.type !== 'Proforma' && (
+         <AdPageOption show={data.showAdPage} image={data.adImage} onChange={onChange} />
+       )}
 
        {/* Our Clients (editable lists shown on the Our Clients page) */}
        <ClientCategoriesEditor

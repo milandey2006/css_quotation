@@ -8,6 +8,7 @@ import QuotationPreview from "../../components/QuotationPreview";
 import { buildShareSlug } from '../../utils/shareSlug';
 import { DEFAULT_QUOTATION_TERMS } from '../../lib/defaultTerms';
 import { CLIENT_CATEGORIES } from '../../lib/clientData';
+import { handOverQuotation } from '../../lib/quotationToProforma';
 
 // Items need a stable id (independent of array position) so React and dnd-kit can tell items
 // apart correctly during drag-reorder -- keying by array index made the rich text editor and
@@ -340,6 +341,19 @@ function CreateQuotationContent() {
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
             <span className="hidden md:inline font-medium text-sm">Back to List</span>
           </button>
+          {id && (
+            <button
+              onClick={() => {
+                handOverQuotation(id, data);
+                router.push(`/proforma/create?fromQuotation=${id}`);
+              }}
+              className="p-2 bg-white text-slate-600 rounded-lg shadow-md border border-slate-200 hover:text-emerald-600 hover:border-emerald-400 transition-all flex items-center gap-2"
+              title="Make a Proforma Invoice from this quotation"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2z" /></svg>
+              <span className="hidden md:inline font-medium text-sm">Convert to PI</span>
+            </button>
+          )}
       </div>
 
       {/* Mobile-only Edit/Preview toggle -- desktop always shows both panes side by side */}

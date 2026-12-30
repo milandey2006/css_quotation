@@ -57,10 +57,26 @@ Completion Time:- The exact completion time will be confirmed after the site sur
 Installation Timeline:- Installation shall commence after receipt of advance and site readiness; the exact duration will be confirmed after the site survey.
 ${COMMON_COMMERCIAL_TERMS}`;
 
+// ---- Influx (biometric entry & visitor management software) --------------
+const INFLUX_TERMS = `Software Subscription:- Influx is provided on a yearly subscription for the society / site as mentioned in the quotation. The subscription is renewed every year, and the renewal is payable before the due date to keep the service running.
+Hardware:- Face / fingerprint devices, gate hardware and accessories are supplied only as listed in the quotation. Existing devices can be used only if they are compatible, which will be checked before installation.
+Device Warranty:- One year warranty on all biometric devices from date of supply, subject to manufacturing defects only.
+Setup & Training:- Initial setup of the society (flats, residents, staff and guards) and training of the committee and security staff are included.
+User Enrollment:- Enrollment of faces / fingerprints for the initial batch of residents and staff is included. Later additions are done by the society admin from the app.
+Internet:- A stable internet connection at each gate device is required for live entry logs and visitor approvals, and is to be arranged by the client.
+Power:- A power point and power backup / UPS near each gate device are to be provided by the client.
+Mobile App:- The resident and admin app works on Android, iPhone and the web browser. Residents need a smartphone with internet to approve visitors.
+Updates & Support:- Software updates are included during the subscription. Support is provided on call / email during working hours.
+Customisation:- Custom features, reports or integration with other software, if required, are chargeable extra.
+Service Pause:- If the subscription is not renewed, the software service may be paused until the renewal is paid.
+Data & Privacy:- Society data is used only to provide the service. Responsibility for the lawful use of resident and visitor data rests with the society.
+${COMMON_COMMERCIAL_TERMS}`;
+
 // ---- Templates map (drives the dropdown) ----------------------------------
 export const TERMS_TEMPLATES = [
   { key: 'cctv', label: 'CCTV / Surveillance', terms: CCTV_TERMS },
   { key: 'biometric', label: 'Biometric / Access Control', terms: BIOMETRIC_TERMS },
+  { key: 'influx', label: 'Influx Software (Societies)', terms: INFLUX_TERMS },
 ];
 
 export const getTermsTemplate = (key) =>

@@ -4,12 +4,15 @@ import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from 'next/navigation';
 import QuotationForm from "../../components/QuotationForm";
 import QuotationPreview from "../../components/QuotationPreview";
+import { toast } from 'sonner';
 import { buildShareSlug } from '../../utils/shareSlug';
+import { loadQuotationForProforma, proformaFromQuotation } from '../../lib/quotationToProforma';
 
 function CreateProformaContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get('id');
+  const fromQuotation = id ? null : searchParams.get('fromQuotation');
   const [isSaving, setIsSaving] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -81,6 +84,26 @@ Damage And Repair Not Cover In Warranty`
             .finally(() => setLoading(false));
     }
   }, [id]);
+
+  // "Convert to PI" from a quotation: start from its client and items.
+  useEffect(() => {
+    if (!fromQuotation) return;
+    let cancelled = false;
+    setLoading(true);
+    loadQuotationForProforma(fromQuotation)
+      .then((quotation) => {
+        if (cancelled || !quotation) return;
+        setData((blank) => proformaFromQuotation(blank, quotation));
+        toast.success(`Filled from quotation ${quotation.quotationNo || ''}. Add the PI number, PO details and HSN, then Save.`, { duration: 6000 });
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Could not load the quotation. Please try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [fromQuotation]);
 
 
   const handleDeepChange = (section, field, value) => {

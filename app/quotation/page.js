@@ -19,7 +19,8 @@ import {
   XCircle,
   Copy,
   Share2,
-  Trash
+  Trash,
+  FileOutput
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ConfirmModal from '../components/ConfirmModal';
@@ -231,6 +232,15 @@ export default function QuotationList() {
              className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
            >
              <Copy className="w-4 h-4" />
+           </Link>
+         </ActionTooltip>
+
+         <ActionTooltip content="Convert to PI">
+           <Link
+             href={`/proforma/create?fromQuotation=${q.id}`}
+             className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all"
+           >
+             <FileOutput className="w-4 h-4" />
            </Link>
          </ActionTooltip>
 
